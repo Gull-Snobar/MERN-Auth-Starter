@@ -1,21 +1,42 @@
-import { Router } from "express";
-// IMPORTANT: Make sure this path matches exactly where your controller file is.
-// If your file is named 'auth.controllers.ts', this is correct.
-import { register, login, refreshToken, logout } from "../controllers/authControllers";
+import { Request, Response, Router } from "express";
+import jwt from "jsonwebtoken";
+import { User } from "../models/User"; // Your Mongoose User model
 
-const router = Router();
 
-// Route: POST /api/auth/register
-router.post("/register", register);
+export const login = async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
 
-// Route: POST /api/auth/login
-router.post("/login", login);
+    // 1. Find user by email
+    const user = await User.findOne({ email });
+    if (!user) return res.status(401).json({ message: "Invalid credentials" });
 
-// Route: POST /api/auth/refresh-token
-// This is called automatically by the frontend to get a new access token
-router.post("/refresh-token", refreshToken);
+    // 2. Verify password (assuming bcrypt)
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) return res.status(401).json({ message: "Invalid credentials" });
 
-// Route: POST /api/auth/logout
-router.post("/logout", logout);
+    // 3. Create JWT token
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET || "SECRET_KEY",
+      { expiresIn: "1d" } // 1 day
+    );
 
-export default router;
+    // 4. Set cookie (HTTP-only, 1 day)
+    res.cookie("token", token, {
+      httpOnly: true,                       // cannot be accessed by JS
+      maxAge: 24 * 60 * 60 * 1000,          // 1 day in milliseconds
+      secure: process.env.NODE_ENV === "production", // HTTPS only in prod
+      sameSite: "lax",                 // CSRF protection
+    });
+
+    // 5. Send response
+    res.json({ message: "Login successful", user: { id: user._id, name: user.name, role: user.role } });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+export default Router;

@@ -1,20 +1,20 @@
 import { Request, Response } from "express";
-import bcrypt from "bcryptjs"; // Recommendation: Use 'bcryptjs' if 'bcrypt' gives installation errors
+import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-// CHECK THIS PATH: Make sure your file is actually named 'User.ts' inside models.
-// If it is named 'user.model.ts', change this to "../models/user.model"
-import { User } from "../models/User"; 
+import { User } from "../models/User";
 import { createAccessToken, createRefreshToken } from "../utils/jwt";
 
 // REGISTER
 export const register = async (req: Request, res: Response) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, role } = req.body;
 
-    // VALIDATION: Ensure fields exist before checking DB
     if (!name || !email || !password) {
       return res.status(400).json({ message: "All fields are required" });
     }
+
+    const allowedRoles = ["admin", "superuser", "simpleuser"];
+    const userRole = allowedRoles.includes(role) ? role : "simpleuser";
 
     const exists = await User.findOne({ email });
     if (exists)
@@ -22,15 +22,24 @@ export const register = async (req: Request, res: Response) => {
 
     const hash = await bcrypt.hash(password, 10);
 
-    await User.create({
+    const newUser = await User.create({
       name,
       email,
       passwordHash: hash,
+      role: userRole,
     });
 
-    res.json({ message: "User registered successfully" });
+    res.status(201).json({
+      message: "User registered successfully",
+      user: {
+        id: newUser._id,
+        name: newUser.name,
+        email: newUser.email,
+        role: newUser.role,
+      },
+    });
   } catch (err) {
-    console.error("Register Error:", err); // Log the error to see it in terminal
+    console.error("Register Error:", err);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -48,7 +57,7 @@ export const login = async (req: Request, res: Response) => {
     if (!match)
       return res.status(400).json({ message: "Invalid credentials" });
 
-    // FIX: Passing user._id.toString() is safer for TypeScript
+    // FIXED: send only string id (NOT an object)
     const accessToken = createAccessToken(user._id.toString());
     const refreshToken = createRefreshToken(user._id.toString());
 
@@ -57,11 +66,14 @@ export const login = async (req: Request, res: Response) => {
 
     res.cookie("jid", refreshToken, {
       httpOnly: true,
-      secure: false, // Set to true if you are using HTTPS
+      secure: false,
       sameSite: "lax",
     });
 
-    res.json({ accessToken });
+    res.json({
+      accessToken,
+      user: { id: user._id, name: user.name, role: user.role },
+    });
   } catch (err) {
     console.error("Login Error:", err);
     res.status(500).json({ message: "Server error" });
@@ -75,7 +87,6 @@ export const refreshToken = async (req: Request, res: Response) => {
   if (!token)
     return res.status(401).json({ message: "No refresh token provided" });
 
-  // FIX: Added 'as string' to secret to satisfy TypeScript
   jwt.verify(
     token,
     process.env.REFRESH_TOKEN_SECRET as string,
@@ -83,12 +94,12 @@ export const refreshToken = async (req: Request, res: Response) => {
       if (err)
         return res.status(403).json({ message: "Invalid refresh token" });
 
-      // FIX: Ensure we are using the 'userId' key we set in jwt.ts
-      const user: any = await User.findById(decoded.userId);
+      const user: any = await User.findById(decoded.id);
 
       if (!user || user.refreshToken !== token)
         return res.status(403).json({ message: "Refresh token expired" });
 
+      // FIXED: pass only id
       const newAccessToken = createAccessToken(user._id.toString());
       const newRefreshToken = createRefreshToken(user._id.toString());
 

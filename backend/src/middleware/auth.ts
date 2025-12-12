@@ -1,11 +1,14 @@
 import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
-import { User } from "../models/User"; // Ensure this is a named import
-import { createAccessToken, createRefreshToken, verifyRefreshToken } from "../utils/jwt";
+import { User } from "../models/User";
+import {
+  createAccessToken,
+  createRefreshToken,
+  verifyRefreshToken,
+} from "../utils/jwt";
 
-/**
- * REGISTER USER
- */
+
+// REGISTER
 export const register = async (req: Request, res: Response) => {
   try {
     const { name, email, password } = req.body;
@@ -22,8 +25,7 @@ export const register = async (req: Request, res: Response) => {
     const newUser = new User({
       name,
       email,
-      // ERROR FIX: Your schema expects 'passwordHash', not 'password'
-      passwordHash: hashedPassword, 
+      passwordHash: hashedPassword,
     });
 
     await newUser.save();
@@ -35,9 +37,8 @@ export const register = async (req: Request, res: Response) => {
   }
 };
 
-/**
- * LOGIN USER
- */
+
+// LOGIN
 export const login = async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
@@ -49,23 +50,19 @@ export const login = async (req: Request, res: Response) => {
     if (!user)
       return res.status(400).json({ message: "Invalid credentials" });
 
-    // ERROR FIX: Access 'passwordHash' instead of 'password'
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch)
       return res.status(400).json({ message: "Invalid credentials" });
 
-    // ERROR FIX: Pass the ID string, not the whole user object
     const accessToken = createAccessToken(user._id.toString());
     const refreshToken = createRefreshToken(user._id.toString());
 
-    // Save refresh token to DB
     user.refreshToken = refreshToken;
     await user.save();
 
-    // Send refresh token in HTTP-only cookie
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production", // Better practice
+      secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
       path: "/",
     });
@@ -77,6 +74,7 @@ export const login = async (req: Request, res: Response) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role,
       },
     });
   } catch (error) {
@@ -85,9 +83,8 @@ export const login = async (req: Request, res: Response) => {
   }
 };
 
-/**
- * REFRESH ACCESS TOKEN
- */
+
+// REFRESH TOKEN
 export const refreshToken = async (req: Request, res: Response) => {
   try {
     const token = req.cookies.refreshToken;
@@ -97,7 +94,6 @@ export const refreshToken = async (req: Request, res: Response) => {
 
     const decoded = verifyRefreshToken(token);
 
-    // Ensure decoded has an ID
     const user = await User.findById(decoded.id);
     if (!user)
       return res.status(401).json({ message: "User not found" });
@@ -105,37 +101,33 @@ export const refreshToken = async (req: Request, res: Response) => {
     if (user.refreshToken !== token)
       return res.status(401).json({ message: "Invalid refresh token" });
 
-    // ERROR FIX: Pass the ID string here too
     const newAccessToken = createAccessToken(user._id.toString());
 
-    return res.status(200).json({
-      accessToken: newAccessToken,
-    });
+    return res.status(200).json({ accessToken: newAccessToken });
   } catch (error) {
     console.error("Refresh Token Error:", error);
     return res.status(401).json({ message: "Invalid or expired refresh token" });
   }
 };
 
-/**
- * LOGOUT USER
- */
+
+// LOGOUT
 export const logout = async (req: Request, res: Response) => {
   try {
     const token = req.cookies.refreshToken;
-    if (!token) return res.status(200).json({ message: "Logged out" });
 
-    // Use a try-catch for verify in case the token is already garbage
+    if (!token)
+      return res.status(200).json({ message: "Logged out" });
+
     try {
-        const decoded = verifyRefreshToken(token);
-        const user = await User.findById(decoded.id);
-        if (user) {
-          user.refreshToken = ""; // or null
-          await user.save();
-        }
-    } catch (err) {
-        // Ignore token verification errors during logout
-    }
+      const decoded = verifyRefreshToken(token);
+      const user = await User.findById(decoded.id);
+
+      if (user) {
+        user.refreshToken = "";
+        await user.save();
+      }
+    } catch (err) {}
 
     res.clearCookie("refreshToken", {
       httpOnly: true,

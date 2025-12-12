@@ -9,6 +9,7 @@ import cookieParser from "cookie-parser";
 import connectDB  from "./config/db";
 import router from "./routes/auth";
 
+
 // 2. Connect to Database (now that env vaError:connect ECONNREFUSED 127.0.0.1:5000rs are loaded)
 connectDB();
 
